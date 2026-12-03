@@ -1,3 +1,4 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <meta charset="utf-8">
 <title>TB Đào tạo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -415,13 +416,13 @@ function parseDate(v){
 const DEF_SETTINGS={theme:'dark',accent:'#2f7bff',fontSize:15,radius:10,btnStyle:'solid',btnSize:'md',density:'comfortable',anim:true,animSpeed:1};
 function loadPrefs(){try{return JSON.parse(localStorage.getItem(LS_KEY+'_prefs'))||{}}catch(e){return{}}}
 function savePrefs(){const{req,...p}=S.settings;try{localStorage.setItem(LS_KEY+'_prefs',JSON.stringify(p))}catch(e){}}
-function emptyState(){return{v:1,settings:Object.assign({},DEF_SETTINGS,loadPrefs(),{req:JSON.parse(JSON.stringify(DEFAULT_REQ))}),courses:[],students:[],teachers:[],vehicles:[],sessions:[],exams:[],dat:emptyDat()}}
+function emptyState(){return{v:1,settings:Object.assign({},DEF_SETTINGS,loadPrefs(),{req:JSON.parse(JSON.stringify(DEFAULT_REQ))}),courses:[],students:[],teachers:[],vehicles:[],sessions:[],exams:[],dat:emptyDat(),bc1files:[]}}
 let S=emptyState();
 const UI={procStep:0,weekOff:0,schedTab:'week',fT:'',fV:'',fH:'',q:'',fCourse:'',fStep:'',fHang:'',cq:'',cH:'',cBC:'',sel:new Set(),viewStep:{},sideOpen:{dt:true}};
 const DB={db:null,mode:'loading',ready:false,synced:new Map(),sig:'',queue:Promise.resolve(),readOnly:false,loaded:new Set(),pending:0};
-const COLS=['courses','teachers','vehicles','exams','examres','roster','sessions','datcfg','datfiles','datsess'];
+const COLS=['courses','teachers','vehicles','exams','examres','roster','sessions','datcfg','datfiles','datsess','bc1files'];
 /* các bản ghi phiên DAT không đổi sau khi tạo: nhớ sẵn chuỗi JSON để lưu nhanh khi dữ liệu lớn */
-const JC=new WeakMap(),jsC=v=>{let s=JC.get(v);if(s==null){s=JSON.stringify(v);JC.set(v,s)}return s},docStr=(k,v)=>k.startsWith('datsess/')?jsC(v):JSON.stringify(v);
+const JC=new WeakMap(),jsC=v=>{let s=JC.get(v);if(s==null){s=JSON.stringify(v);JC.set(v,s)}return s},docStr=(k,v)=>(k.startsWith('datsess/')||k.startsWith('bc1files/'))?jsC(v):JSON.stringify(v);
 let DCK={ref:null,docs:[]};
 function datDocs(D){if(DCK.ref===D.sess&&DCK.fref===D.files)return DCK.docs;const docs=[],by={};D.sess.forEach(x=>{(by[x.f]=by[x.f]||[]).push(x.r)});
   D.files.forEach(f=>{const rows=by[f.id]||[];for(let i=0;i*DAT_CHUNK<rows.length;i++)docs.push([`datsess/${f.id}-${i}`,{f:f.id,n:i,rows:rows.slice(i*DAT_CHUNK,(i+1)*DAT_CHUNK)}])});
@@ -437,9 +438,11 @@ function toDocs(st){const m=new Map();
   const ro={};st.students.forEach(s=>{const k=s.courseId||'none';(ro[k]=ro[k]||[]).push(s)});Object.entries(ro).forEach(([k,v])=>m.set('roster/'+k,{items:v}));
   const se={};st.sessions.forEach(s=>{const k=(s.date||'0000-00').slice(0,7);(se[k]=se[k]||[]).push(s)});Object.entries(se).forEach(([k,v])=>m.set('sessions/'+k,{items:v}));
   if(st.dat){m.set('datcfg/main',st.dat.cfg);st.dat.files.forEach(f=>m.set('datfiles/'+f.id,f));datDocs(st.dat).forEach(([k,v])=>m.set(k,v))}
+  (st.bc1files||[]).forEach(f=>bc1Docs(f).forEach(([k,v])=>m.set(k,v)));
   return m}
 function save(){savePrefs();
-  if(DB.mode==='local'){try{localStorage.setItem(LS_KEY,JSON.stringify(S))}catch(e){}return}
+  if(DB.mode==='local'){const{bc1files,...rest}=S;try{localStorage.setItem(LS_KEY,JSON.stringify(rest))}catch(e){toast('Không lưu được dữ liệu trên máy (bộ nhớ trình duyệt đầy).','bad')}
+    const bj=JSON.stringify(bc1files||[]);if(bj!==save._bj){try{localStorage.setItem(LS_KEY+'_bc1',bj);save._bj=bj}catch(e){toast('Bộ nhớ trình duyệt không đủ để lưu bản sao BC1. Hãy xoá bớt bản sao cũ.','warn')}}return}
   if(DB.mode!=='db')return;
   if(DB.readOnly){toast('Bạn chỉ có quyền xem – thay đổi không được lưu.','warn');return}
   const want=new Map();toDocs(S).forEach((v,k)=>want.set(k,docStr(k,v)));
@@ -461,7 +464,9 @@ function rebuild(){const cl=x=>JSON.parse(JSON.stringify(x));
   S.vehicles=[...remote.vehicles.values()].map(cl);
   const rc={};[...remote.examres.values()].forEach(d=>{(rc[d.examId]=rc[d.examId]||[]).push(d)});
   S.exams=[...remote.exams.values()].map(d=>{const e=cl(d);delete e.nRes;const ch=rc[e.id];e.results=ch?ch.sort((a,b)=>a.n-b.n).flatMap(x=>cl(x.items||[])):(e.results||[]);e.results.forEach(migRes);return e});
-  S.students=[...remote.roster.values()].flatMap(d=>cl(d.items||[]));S.sessions=[...remote.sessions.values()].flatMap(d=>cl(d.items||[]));
+  S.students=[...remote.roster.values()].flatMap(d=>cl(d.items||[]));
+  if(remote.bc1files!==rebuild._bf||!S.bc1files){rebuild._bf=remote.bc1files;const bf={};[...remote.bc1files.values()].forEach(d=>{(bf[d.f]=bf[d.f]||[]).push(d)});
+    S.bc1files=Object.values(bf).map(ch=>{ch.sort((a,b)=>a.n-b.n);const h=ch[0];const f={id:h.f,courseId:h.courseId,name:h.name,kind:h.kind,at:h.at,nHV:h.nHV,size:h.size,note:h.note||'',parts:ch.map(x=>x.part),partial:ch.length<(h.cnt||1)};BC1D.set(f,ch.map(x=>[`bc1files/${h.f}-${x.n}`,x]));return f}).sort((a,b)=>a.at-b.at)}S.sessions=[...remote.sessions.values()].flatMap(d=>cl(d.items||[]));
   S.settings.req=Object.assign({},DEFAULT_REQ,(remoteCfg&&remoteCfg.req)||{});
   const dc=remote.datcfg.get('main'),prevD=S.dat||emptyDat();
   const cfg=dc?Object.assign(DAT_DEF(),cl(dc)):DAT_DEF();
@@ -474,7 +479,7 @@ let _rt;function scheduleRender(){clearTimeout(_rt);_rt=setTimeout(()=>{const a=
   if(a&&a.closest&&a.closest('#content')&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)){scheduleRender();return}renderSidebar();renderPage()},150)}
 /* ===== Kho đám mây riêng (Cloudflare Worker + D1) khi web chạy ngoài claude.ai, ví dụ trên GitHub Pages =====
    Điền địa chỉ Worker vào CLOUD_API. Giữ cùng giao diện với db của claude.ai: collection().onSnapshot, doc().set/delete/onSnapshot. */
-const CLOUD_API='https://daotaothaibinh-api.dangconghauu.workers.dev';
+const CLOUD_API='';
 const CLOUD_PASS_KEY=LS_KEY+'_cloudpass';
 function cloudDb(api,pass){const base=api.replace(/\/+$/,'');let ver=0,timer=null,busy=false,stopped=false;
   const data=new Map(),pend=new Map(),subs=[];
@@ -524,7 +529,7 @@ async function initDb(){
   try{window.claude&&window.claude.use('downloads').then(x=>DL=x,()=>{})}catch(e){}
   let db=null;try{db=window.claude?await window.claude.use('db'):null}catch(e){}
   if(!db&&CLOUD_API){let p=cloudPass();if(!p)p=await cloudAskPass();if(p){db=cloudDb(CLOUD_API,p)}}
-  if(!db){DB.mode='local';try{const s=JSON.parse(localStorage.getItem(LS_KEY));if(s&&s.v===1){S=s;(S.exams||[]).forEach(e=>(e.results||[]).forEach(migRes));S.dat=S.dat?{cfg:Object.assign(DAT_DEF(),S.dat.cfg||{}),files:S.dat.files||[],sess:S.dat.sess||[]}:emptyDat();S.settings=Object.assign({},DEF_SETTINGS,loadPrefs(),{req:Object.assign({},DEFAULT_REQ,(s.settings||{}).req||{})})}}catch(e){}afterLoad();return}
+  if(!db){DB.mode='local';try{const s=JSON.parse(localStorage.getItem(LS_KEY));if(s&&s.v===1){S=s;try{S.bc1files=JSON.parse(localStorage.getItem(LS_KEY+'_bc1'))||[]}catch(e){S.bc1files=[]}save._bj=JSON.stringify(S.bc1files);(S.exams||[]).forEach(e=>(e.results||[]).forEach(migRes));S.dat=S.dat?{cfg:Object.assign(DAT_DEF(),S.dat.cfg||{}),files:S.dat.files||[],sess:S.dat.sess||[]}:emptyDat();S.settings=Object.assign({},DEF_SETTINGS,loadPrefs(),{req:Object.assign({},DEFAULT_REQ,(s.settings||{}).req||{})})}}catch(e){}afterLoad();return}
   DB.db=db;DB.mode='db';const need=COLS.length+1;
   const timer=setTimeout(()=>{if(!DB.ready){toast('Chưa kết nối được dữ liệu. Nội dung có thể chưa đầy đủ.','warn');afterLoad()}},10000);
   const done=k=>{if(DB.loaded.has(k))return;DB.loaded.add(k);if(DB.loaded.size===need){clearTimeout(timer);if(!DB.ready)afterLoad()}};
@@ -696,7 +701,7 @@ function examStats(){let p=0,t=0;S.exams.forEach(e=>e.results.forEach(r=>{const 
 function pgDashboard(){
   if(!S.courses.length&&!S.teachers.length&&!S.vehicles.length)return `<div class="card wip-hero"><div class="big" style="background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)">${ic('grad')}</div>
    <h2 style="margin:.2rem 0">Chưa có dữ liệu đào tạo</h2><p class="muted" style="max-width:520px;margin:0 auto">Bắt đầu bằng cách nhập file Báo cáo 1 của một khoá, thêm giáo viên và xe tập lái, hoặc tạo dữ liệu mẫu để xem thử các chức năng.</p>
-   <div class="row mt" style="justify-content:center"><button class="btn btn-primary" onclick="importBC1()">${ic('upload')} Nhập Báo cáo 1 (Excel)</button><button class="btn" onclick="UI.schedTab='cat';location.hash='#schedule'">${ic('car')} Thêm giáo viên & xe</button><button class="btn" onclick="loadSample()">${ic('refresh')} Tạo dữ liệu mẫu</button></div></div>`;
+   <div class="row mt" style="justify-content:center"><button class="btn btn-primary" onclick="importBC1()">${ic('upload')} Nhập Báo cáo 1 (XML/Excel)</button><button class="btn" onclick="UI.schedTab='cat';location.hash='#schedule'">${ic('car')} Thêm giáo viên & xe</button><button class="btn" onclick="loadSample()">${ic('refresh')} Tạo dữ liệu mẫu</button></div></div>`;
   const active=S.courses.filter(c=>c.step<9).length,inDat=S.students.filter(s=>s.step===4).length,es=examStats();
   const cnt=STEPS.map(s=>S.students.filter(x=>x.step===s.n).length),mx=Math.max(1,...cnt);
   const alerts=[];
@@ -749,7 +754,7 @@ function pgProcess(){
   <div class="card"><div class="card-h"><h3>Tiến độ theo khoá</h3><span class="sub">Hôm nay ${fmt(TODAY)} · ô sáng = bước hiện tại</span><span class="spacer"></span>
    <input class="input" placeholder="Tìm khoá…" value="${esc(UI.cq)}" oninput="UI.cq=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{renderPage();const e=document.querySelector('[data-f=cq]');e&&(e.focus(),e.setSelectionRange(99,99))},250)" data-f="cq" style="width:170px">
    ${sel('fh',[['','Tất cả hạng'],...hangOpts()],UI.cH,'onchange="UI.cH=this.value;renderPage()" style="width:150px"')}
-   <button class="btn" onclick="importBC1()">${ic('upload')} Nhập BC1 Excel</button><button class="btn btn-primary" onclick="editCourse()">${ic('plus')} Thêm khoá</button></div>
+   <button class="btn" onclick="importBC1()">${ic('upload')} Nhập BC1 (XML/Excel)</button><button class="btn btn-primary" onclick="editCourse()">${ic('plus')} Thêm khoá</button></div>
    <div class="table-wrap"><table><thead><tr><th>Khoá</th><th>Hạng</th><th>Sĩ số</th>${STEPS.map(s=>`<th title="${s.name}">${s.n}. ${s.name.replace(' – chờ khai giảng','').replace('Học lý thuyết trực tuyến','LT trực tuyến').replace('Đạt – chờ cấp GPLX','Đạt – chờ GPLX')}</th>`).join('')}<th>Tiến độ</th></tr></thead><tbody>${rows||`<tr><td colspan="13"><div class="empty">Chưa có khoá học.</div></td></tr>`}</tbody></table></div>
   </div>`;
 }
@@ -767,7 +772,7 @@ function pgCourses(){
    ${sel('fh',[['','Tất cả hạng'],...hangOpts()],UI.cH,'onchange="UI.cH=this.value;renderPage()" style="width:140px"')}
    ${sel('fbc',[['','BC1: tất cả'],['no','Chưa gửi'],['sent','Đã gửi']],UI.cBC,'onchange="UI.cBC=this.value;renderPage()" style="width:130px"')}
    <button class="btn" onclick="templateBC1()">${ic('file')} File mẫu</button>
-   <button class="btn" onclick="importBC1()">${ic('upload')} Nhập BC1 Excel</button>
+   <button class="btn" onclick="importBC1()" title="Chọn file BC1 dạng XML (gửi Sở) hoặc Excel">${ic('upload')} Nhập BC1 (XML/Excel)</button>
    <button class="btn btn-primary" onclick="editCourse()">${ic('plus')} Thêm khoá</button></div>
    <div class="table-wrap"><table><thead><tr><th>Tên khoá</th><th>Hạng</th><th>Khai giảng</th><th>Bế giảng</th><th>Sĩ số</th><th>Báo cáo 1</th><th>Số BC1</th><th>Kế hoạch đào tạo</th><th>Bước hiện tại</th><th></th></tr></thead><tbody>
    ${list.map(c=>`<tr><td class="nowrap"><a class="link" href="#course-${c.id}">${esc(c.name)}</a></td><td>${hangChip(c.hang)}</td><td class="nowrap">${fmt(c.khaiGiang)}</td><td class="nowrap">${fmt(c.beGiang)}</td><td>${studentsOf(c.id).length}</td>
@@ -842,7 +847,7 @@ function editCourse(id){
      if(id){Object.assign(c,d);setCourseStep(c,+$v('f_step'))}else S.courses.push({id:uid(),...d,step:+$v('f_step'),bc1Sent:null,bc1No:'',tasks:{}});
      save();renderPage();toast('Đã lưu khoá '+name,'ok')}});
 }
-function delCourse(id){const c=course(id);confirmBox(`Xoá khoá <b>${esc(c.name)}</b> cùng ${studentsOf(id).length} học viên và lịch học liên quan?`,()=>{const ids=new Set(studentsOf(id).map(s=>s.id));S.students=S.students.filter(s=>!ids.has(s.id));S.sessions=S.sessions.filter(s=>!ids.has(s.studentId));S.courses=S.courses.filter(x=>x.id!==id);save();if(curPage==='course')location.hash='#courses';else renderPage();toast('Đã xoá khoá','ok')})}
+function delCourse(id){const c=course(id);confirmBox(`Xoá khoá <b>${esc(c.name)}</b> cùng ${studentsOf(id).length} học viên và lịch học liên quan?`,()=>{const ids=new Set(studentsOf(id).map(s=>s.id));S.students=S.students.filter(s=>!ids.has(s.id));S.sessions=S.sessions.filter(s=>!ids.has(s.studentId));S.courses=S.courses.filter(x=>x.id!==id);S.bc1files=(S.bc1files||[]).filter(f=>f.courseId!==id);save();if(curPage==='course')location.hash='#courses';else renderPage();toast('Đã xoá khoá','ok')})}
 function markBC1(id){const c=course(id);
   openModal({title:'Báo cáo 1 – '+esc(c.name),body:`<div class="form-grid">${field('Ngày gửi',inp('f_d',c.bc1Sent||TODAY,'date'))}${field('Số văn bản / mã BC1',inp('f_no',c.bc1No||''))}</div>
    <p class="small muted">Khi đánh dấu đã gửi, khoá đang ở bước 1 sẽ tự chuyển sang bước 2.</p>
@@ -852,7 +857,43 @@ function markBC1(id){const c=course(id);
 function setCourseStep(c,n){const old=c.step;if(n===old)return;studentsOf(c.id).forEach(s=>{if(s.step===old&&(n<8||s.step<7))s.step=n});c.step=n}
 function templateBC1(){writeXlsx([['BC1',[['TRUNG TÂM GDNN LÁI XE THÁI BÌNH'],['BÁO CÁO 1 – DANH SÁCH HỌC VIÊN KHOÁ ĐÀO TẠO'],['Khoá học: B-K51','','','Hạng: B'],['Ngày khai giảng: 05/01/2027','','','Ngày bế giảng: 05/04/2027'],[],
   ['STT','Họ và tên','Ngày sinh','Số CCCD','Địa chỉ','Số điện thoại'],[1,'Nguyễn Văn A','12/03/1998','034098001234','Vũ Thư','0912345678'],[2,'Trần Thị B','25/07/2001','034301005678','Kiến Xương','0987654321']],[6,26,14,16,26,14]]],'Mau_BaoCao1.xlsx')}
-function importBC1(targetId){pickFile((rows,fname)=>{
+function importBC1(targetId){const i=document.createElement('input');i.type='file';i.accept='.xml,.xlsx,.xls,.csv';
+  i.onchange=()=>{const f=i.files[0];if(!f)return;if(/\.xml$/i.test(f.name)){const r=new FileReader();r.onload=e=>importBC1Xml(e.target.result,f.name,targetId);r.readAsText(f,'utf-8')}else readExcel(f,(rows,fname)=>importBC1Rows(rows,fname,targetId))};i.click()}
+/* ---- Nhập Báo cáo 1 dạng XML (file BC1_*.xml gửi Sở GTVT) ---- */
+function importBC1Xml(text,fname,targetId){
+  let doc;try{doc=new DOMParser().parseFromString(text.replace(/^﻿/,''),'text/xml')}catch(e){}
+  if(!doc||doc.getElementsByTagName('parsererror').length||!doc.getElementsByTagName('NGUOI_LX').length){toast('File XML không đúng định dạng Báo cáo 1 (cần thẻ NGUOI_LX)','bad');return}
+  const q=(el,t)=>{const x=el&&el.getElementsByTagName(t)[0];return x?x.textContent.trim():''};
+  const sc=el=>{const o={};if(el)[...el.children].forEach(ch=>{if(!ch.children.length&&ch.tagName!=='ANH_CHAN_DUNG'&&ch.tagName!=='SO_TT')o[ch.tagName]=ch.textContent.trim()});return o};
+  const ymd=v=>{v=String(v||'').trim();const m=v.match(/^(\d{4})(\d{2})(\d{2})$/);return m?`${m[1]}-${m[2]}-${m[3]}`:parseDate(v)};
+  const KH=doc.getElementsByTagName('KHOA_HOC')[0],bc1x={kh:sc(KH),hd:sc(doc.getElementsByTagName('HEADER')[0])};
+  const code=q(KH,'MA_KHOA_HOC'),name=q(KH,'TEN_KHOA_HOC')||code||fname.replace(/\.[^.]+$/,'');
+  let hang=(q(KH,'MA_HANG_DAO_TAO')||q(KH,'HANG_GPLX')).toUpperCase();if(hang==='B2'||hang==='B11'||hang==='B1')hang='B';if(!HANGS.includes(hang))hang='B';
+  const kg=ymd(q(KH,'NGAY_KHAI_GIANG'))||addDays(TODAY,14),bg=ymd(q(KH,'NGAY_BE_GIANG')),soBC=q(KH,'SO_BCI')||q(KH,'MA_BCI'),ngayBC=ymd(q(KH,'NGAY_BCI'));
+  const list=[...doc.getElementsByTagName('NGUOI_LX')].map(p=>{const gt=[...p.getElementsByTagName('MA_GIAY_TO')].map(x=>x.textContent.trim());const anh=p.getElementsByTagName('ANH_CHAN_DUNG')[0];
+    const so=q(p,'SO_GPLX_DA_CO'),hc=q(p,'HANG_GPLX_DA_CO'),x={tt:sc(p),hs:sc(p.getElementsByTagName('HO_SO')[0]),gt:[...p.getElementsByTagName('GIAY_TO')].map(g=>[q(g,'MA_GIAY_TO'),q(g,'TEN_GIAY_TO')])};
+    return{name:q(p,'HO_VA_TEN')||(q(p,'HO_TEN_DEM')+' '+q(p,'TEN')).trim(),dob:ymd(q(p,'NGAY_SINH')),cccd:q(p,'SO_CMT'),address:q(p,'NOI_CT')||q(p,'NOI_TT'),
+      gender:{M:'Nam',F:'Nữ'}[q(p,'GIOI_TINH')]||q(p,'GIOI_TINH'),maDK:q(p,'MA_DK'),soHS:q(p,'SO_HO_SO'),gplxSo:so,gplxHang:hc,gplxNgay:ymd(q(p,'NGAY_CAP_GPLX_DACO')),noiTT:q(p,'NOI_TT'),x,
+      hs:[!!(anh&&anh.textContent.trim().length>100),gt.includes('2'),q(p,'GIAY_CNSK')==='1'||gt.includes('3'),gt.includes('1'),false]}}).filter(s=>s.name);
+  const tc=targetId?course(targetId):S.courses.find(c=>(code&&c.code===code)||norm(c.name)===norm(name));
+  const st=s=>{const ex=S.students.filter(x=>x.cccd&&x.cccd===s.cccd);const same=tc&&ex.find(x=>x.courseId===tc.id);
+    if(same)return'<span class="badge b-acc">Cập nhật</span>';const o=ex[0];return o?`<span class="badge b-warn">Mới · đã có ở khoá ${esc((course(o.courseId)||{}).name||'?')}</span>`:'<span class="badge b-ok">Mới</span>'};
+  openModal({title:`Nhập Báo cáo 1 (XML) – ${list.length} học viên`,wide:true,ok:tc?'Thêm vào khoá':'Tạo khoá & nhập',body:`
+   ${tc?`<p>${targetId?'Thêm':'Đã có khoá trùng mã/tên — gộp'} học viên vào khoá <b>${esc(tc.name)}</b>. Học viên trùng CCCD trong khoá sẽ được cập nhật, không nhân đôi.</p>`:`<div class="form-grid mb">${field('Tên khoá',inp('i_name',name))}${field('Mã khoá học',inp('i_code',code))}${field('Hạng',sel('i_hang',hangOpts(),hang))}${field('Ngày khai giảng',inp('i_kg',kg,'date'))}${field('Ngày bế giảng',inp('i_bg',bg,'date','placeholder="tự tính"'))}
+    ${field('Báo cáo 1',sel('i_bc',[['yes',`Đã gửi${ngayBC?' ngày '+fmt(ngayBC):''}`],['no','Chưa gửi']],ngayBC?'yes':'no'))}</div>`}
+   <div class="small muted mb">Mã khoá: <b>${esc(code||'—')}</b> · Số BC1: <b>${esc(soBC||'—')}</b> · Ngày BC1: <b>${fmt(ngayBC)||'—'}</b> · Hạng ${esc(hang)} · KG ${fmt(kg)} – BG ${fmt(bg)||'—'}</div>
+   <div class="table-wrap" style="max-height:340px"><table><thead><tr><th>#</th><th>Họ và tên</th><th>Ngày sinh</th><th>GT</th><th>CCCD</th><th>Nơi cư trú</th><th>Số HS</th><th>Hồ sơ</th><th>Trạng thái</th></tr></thead><tbody>${list.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td>${fmt(s.dob)}</td><td>${esc(s.gender)}</td><td>${esc(s.cccd)}</td><td>${esc(s.address)}</td><td>${esc(s.soHS)}</td><td>${s.hs.filter(Boolean).length}/${HS_DOCS.length}</td><td>${st(s)}</td></tr>`).join('')}</tbody></table></div>`,
+   onOk:()=>{let c=tc;const sent=ngayBC||TODAY;
+     if(!c){const h=$v('i_hang'),k=$v('i_kg'),y=$v('i_bc')==='yes';c={id:uid(),name:$v('i_name')||name,code:$v('i_code')||code,hang:h,khaiGiang:k,beGiang:$v('i_bg')||addDays(k,REQ(h).days),bc1Sent:y?sent:null,bc1No:y?soBC:'',step:y?2:1,tasks:{},note:'Nhập từ '+fname};S.courses.push(c)}
+     else{if(code&&!c.code)c.code=code;if(!c.bc1Sent&&ngayBC){c.bc1Sent=ngayBC;c.bc1No=c.bc1No||soBC;if(c.step<2)setCourseStep(c,2)}}
+     c.bc1x=bc1x;
+     let add=0,upd=0;list.forEach(s=>{const o=s.cccd&&S.students.find(x=>x.courseId===c.id&&x.cccd===s.cccd);const{hs,...info}=s;
+       if(o){Object.assign(o,info,{hang:c.hang});delete o.gplxCu;o.hs=HS_DOCS.map((_,j)=>!!((o.hs||[])[j]||hs[j]));upd++}
+       else{S.students.push({id:uid(),courseId:c.id,...info,hs,phone:'',hang:c.hang,step:c.step,lt:0,cabin:0,datH0:0,datKm0:0,note:''});add++}});
+     S.bc1files=S.bc1files||[];S.bc1files.push(mkBC1Copy(c.id,fname,'nhap',text,list.length,''));
+     save();toast(`${c.name}: thêm ${add} học viên${upd?`, cập nhật ${upd}`:''} · đã giữ 1 bản sao file gốc`,'ok');location.hash='#course-'+c.id;renderPage()}});
+}
+function importBC1Rows(rows,fname,targetId){(()=>{
   const hi=findHeader(rows);if(hi<0){toast('Không tìm thấy dòng tiêu đề có cột "Họ và tên"','bad');return}
   const m=mapCols(rows[hi],ST_SPEC);
   const top=rows.slice(0,hi).map(r=>r.map(x=>x instanceof Date?fmt(parseDate(x)):String(x)).join('  ')).join('\n');
@@ -872,7 +913,7 @@ function importBC1(targetId){pickFile((rows,fname)=>{
    onOk:()=>{let c=tc;if(!c){const h=$v('i_hang'),k=$v('i_kg');c={id:uid(),name:$v('i_name')||name,hang:h,khaiGiang:k,beGiang:$v('i_bg')||addDays(k,REQ(h).days),bc1Sent:$v('i_bc')==='yes'?TODAY:null,bc1No:'',step:$v('i_bc')==='yes'?2:1,tasks:{},note:'Nhập từ '+fname};S.courses.push(c)}
      list.forEach(s=>S.students.push({id:uid(),courseId:c.id,name:s.name,dob:s.dob,cccd:s.cccd,phone:s.phone,address:s.address,hang:c.hang,step:c.step,lt:0,cabin:0,datH0:0,datKm0:0,note:''}));
      save();toast(`Đã nhập ${list.length} học viên vào ${c.name}`,'ok');location.hash='#course-'+c.id;renderPage()}});
-})}
+})()}
 
 /* ===================== COURSE DETAIL ===================== */
 function pgCourse(){
@@ -883,7 +924,7 @@ function pgCourse(){
   return `<div class="card mb"><div class="card-h"><a class="btn btn-sm btn-ghost" href="#courses">${ic('chevL')}</a><h3 style="font-size:1.3rem">${esc(c.name)}</h3>${hangChip(c.hang)}${stepBadge(c.step)}<span class="spacer"></span>
     <button class="btn" onclick="editPlan('${c.id}')">${ic('cal')} Kế hoạch đào tạo</button><button class="btn" onclick="exportBC1('${c.id}')">${ic('download')} Xuất BC1</button><button class="btn" onclick="editCourse('${c.id}')">${ic('edit')} Sửa</button>
     ${c.step<9?`<button class="btn btn-primary" onclick="const c=course('${c.id}');setCourseStep(c,c.step+1);UI.viewStep['${c.id}']=c.step;save();renderPage();toast('Chuyển sang bước '+c.step,'ok')">Bước tiếp ${ic('arrowR')}</button>`:''}</div>
-   <div class="grid g4" style="gap:1.2rem">${info('Khai giảng',fmt(c.khaiGiang))}${info('Bế giảng',fmt(t.bg))}${info('Sĩ số',ss.length+' học viên')}${info('Báo cáo 1',bc1Badge(c)+` <button class="btn btn-sm btn-ghost" onclick="markBC1('${c.id}')">${ic('edit')}</button>`)}</div></div>
+   <div class="grid g4" style="gap:1.2rem">${info('Khai giảng',fmt(c.khaiGiang))}${info('Bế giảng',fmt(t.bg))}${info('Sĩ số',ss.length+' học viên')}${c.code?info('Mã khoá học',esc(c.code)):''}${info('Báo cáo 1',bc1Badge(c)+` <button class="btn btn-sm btn-ghost" onclick="markBC1('${c.id}')">${ic('edit')}</button>`)}</div></div>
   <div class="card mb"><div class="stepper">${STEPS.map(s=>`<div class="st ${s.n<c.step?'done':s.n===c.step?'cur':''} ${s.n===vs?'view':''}" onclick="UI.viewStep['${c.id}']=${s.n};renderPage()"><div class="c">${s.n<c.step?ic('check'):s.n}</div><div class="t">${s.name}</div></div>`).join('')}</div>
    <div class="grid g2 mt" style="align-items:start">
     <div><div class="row mb"><b>Việc cần làm: ${step.name}</b><span class="spacer"></span><span class="small muted">${done}/${step.tasks.length}</span></div>
@@ -894,41 +935,101 @@ function pgCourse(){
      ${c.plan?ganttHTML(c.khaiGiang,c.beGiang,c.plan):'<div class="small muted mt">Chưa có kế hoạch. Lập kế hoạch để hệ thống tự chuyển bước khi đến mốc thời gian.</div>'}
      <div class="mt">${[['Tiếp nhận hồ sơ',fmt(t.tn)+' → '+fmt(t.kg)],['Lý thuyết',fmt(c.plan&&c.plan.ltFrom||t.kg)+' → '+fmt(t.ltEnd)],...(c.plan&&c.plan.shFrom?[['Sa hình',fmt(c.plan.shFrom)+' → '+fmt(c.plan.shTo)]]:[]),...(c.plan&&c.plan.dtFrom?[['Đường trường',fmt(c.plan.dtFrom)+' → '+fmt(c.plan.dtTo)]]:[]),['Bế giảng',fmt(t.bg)],['Kiểm tra tốt nghiệp',fmt(t.xet)],['Đăng ký sát hạch',fmt(t.dk)],['Ngày sát hạch',fmt(t.sh)]].map(([a,b])=>`<div class="list-item"><span class="muted" style="flex:1">${a}</span><b class="small">${b}</b></div>`).join('')}</div></div>
    </div></div>
-  <div class="card"><div class="card-h"><h3>Danh sách học viên</h3><span class="badge">${ss.length}</span><span class="spacer"></span><button class="btn" onclick="importBC1('${c.id}')">${ic('upload')} Nhập Excel</button><button class="btn btn-primary" onclick="editStudent(null,'${c.id}')">${ic('plus')} Thêm học viên</button></div>
-   ${studentTable(ss,false)}</div>`;
+  <div class="card"><div class="card-h"><h3>Danh sách học viên</h3><span class="badge">${ss.length}</span><span class="spacer"></span><button class="btn" onclick="importBC1('${c.id}')" title="Thêm học viên từ file BC1 XML hoặc Excel">${ic('upload')} Nhập BC1 (XML/Excel)</button><button class="btn btn-primary" onclick="editStudent(null,'${c.id}')">${ic('plus')} Thêm học viên</button></div>
+   ${studentTable(ss,false,false,true)}</div>${bc1CopiesCard(c)}`;
 }
 function toggleTask(cid,step,i){const c=course(cid);const s=STEPS[step-1];c.tasks[step]=c.tasks[step]||s.tasks.map(()=>false);c.tasks[step][i]=!c.tasks[step][i];save();renderPage()}
-function exportBC1(cid){const c=course(cid);const ss=studentsOf(cid);
+/* ---------- Báo cáo 1: dữ liệu đầy đủ, xuất XML/Excel, bản sao ---------- */
+const BC1_KH=['MA_BCI','MA_SO_GTVT','TEN_SO_GTVT','MA_CSDT','TEN_CSDT','MA_KHOA_HOC','TEN_KHOA_HOC','MA_HANG_DAO_TAO','HANG_GPLX','SO_BCI','NGAY_BCI','LUU_LUONG','SO_HOC_SINH','NGAY_KHAI_GIANG','NGAY_BE_GIANG','SO_QD_KG','NGAY_QD_KG','NGAY_SAT_HACH','THOI_GIAN_DT'];
+const BC1_TT=['MA_DK','HO_TEN_DEM','TEN','HO_VA_TEN','NGAY_SINH','MA_QUOC_TICH','TEN_QUOC_TICH','NOI_TT','NOI_TT_MA_DVHC','NOI_TT_MA_DVQL','NOI_CT','NOI_CT_MA_DVHC','NOI_CT_MA_DVQL','SO_CMT','NGAY_CAP_CMT','NOI_CAP_CMT','GIOI_TINH','HO_VA_TEN_IN'];
+const BC1_HS=['SO_HO_SO','MA_DV_NHAN_HOSO','TEN_DV_NHAN_HOSO','NGAY_NHAN_HOSO','NGUOI_NHAN_HOSO','MA_LOAI_HOSO','TEN_LOAI_HOSO','ANH_CHAN_DUNG','CHAT_LUONG_ANH','NGAY_THU_NHAN_ANH','NGUOI_THU_NHAN_ANH','SO_GPLX_DA_CO','HANG_GPLX_DA_CO','DV_CAP_GPLX_DACO','TEN_DV_CAP_GPLX_DACO','NOI_CAP_GPLX_DACO','NGAY_CAP_GPLX_DACO','NGAY_HH_GPLX_DACO','NGAY_TT_GPLX_DACO','MA_NOI_HOC_LAIXE','TEN_NOI_HOC_LAIXE','NAM_HOC_LAIXE','SO_NAM_LAIXE','SO_KM_ANTOAN','GIAY_CNSK','HINH_THUC_CAP','HANG_GPLX','HANG_DAOTAO'];
+const BC1_GT={1:'Đơn đề nghị học, sát hạch để cấp giấy phép lái xe theo mẫu quy định tại Phụ lục XI',2:'Bản sao chụp giấy chứng minh nhân dân hoặc hộ chiếu còn thời hạn',3:'Giấy chứng nhận sức khoẻ do cơ sở y tế có thẩm quyền cấp theo quy định'};
+const BC1_LBL={MA_DK:'Mã đăng ký',HO_TEN_DEM:'Họ tên đệm',TEN:'Tên',HO_VA_TEN:'Họ và tên',HO_VA_TEN_IN:'Họ tên in trên GPLX',NGAY_SINH:'Ngày sinh',MA_QUOC_TICH:'Mã quốc tịch',TEN_QUOC_TICH:'Quốc tịch',NOI_TT:'Nơi thường trú',NOI_TT_MA_DVHC:'Mã ĐVHC thường trú',NOI_TT_MA_DVQL:'Mã ĐVQL thường trú',NOI_CT:'Nơi cư trú',NOI_CT_MA_DVHC:'Mã ĐVHC cư trú',NOI_CT_MA_DVQL:'Mã ĐVQL cư trú',SO_CMT:'Số CCCD',NGAY_CAP_CMT:'Ngày cấp CCCD',NOI_CAP_CMT:'Nơi cấp CCCD',GIOI_TINH:'Giới tính (M/F)',
+ SO_HO_SO:'Số hồ sơ',MA_DV_NHAN_HOSO:'Mã đơn vị nhận hồ sơ',TEN_DV_NHAN_HOSO:'Đơn vị nhận hồ sơ',NGAY_NHAN_HOSO:'Ngày nhận hồ sơ',NGUOI_NHAN_HOSO:'Người nhận hồ sơ',MA_LOAI_HOSO:'Mã loại hồ sơ',TEN_LOAI_HOSO:'Loại hồ sơ',CHAT_LUONG_ANH:'Chất lượng ảnh',NGAY_THU_NHAN_ANH:'Ngày thu nhận ảnh',NGUOI_THU_NHAN_ANH:'Người thu nhận ảnh',SO_GPLX_DA_CO:'Số GPLX đã có',HANG_GPLX_DA_CO:'Hạng GPLX đã có',DV_CAP_GPLX_DACO:'Mã đơn vị cấp GPLX đã có',TEN_DV_CAP_GPLX_DACO:'Đơn vị cấp GPLX đã có',NOI_CAP_GPLX_DACO:'Nơi cấp GPLX đã có',NGAY_CAP_GPLX_DACO:'Ngày cấp GPLX đã có',NGAY_HH_GPLX_DACO:'Ngày hết hạn GPLX đã có',NGAY_TT_GPLX_DACO:'Ngày trúng tuyển GPLX đã có',MA_NOI_HOC_LAIXE:'Mã nơi học lái xe',TEN_NOI_HOC_LAIXE:'Nơi học lái xe',NAM_HOC_LAIXE:'Năm học lái xe',SO_NAM_LAIXE:'Số năm lái xe',SO_KM_ANTOAN:'Số km an toàn',GIAY_CNSK:'Giấy chứng nhận sức khoẻ',HINH_THUC_CAP:'Hình thức cấp',HANG_GPLX:'Hạng GPLX',HANG_DAOTAO:'Hạng đào tạo'};
+const xe=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const ymd8=d=>d?String(d).replace(/-/g,''):'';
+function gplxOf(s){if(s.gplxSo!=null&&!s.gplxCu)return{so:s.gplxSo||'',hang:s.gplxHang||'',ngay:s.gplxNgay||''};const m=String(s.gplxCu||'').match(/^(\S+)(?: \(hạng ([^)]+)\))?/);return m?{so:m[1],hang:m[2]||'',ngay:''}:{so:'',hang:'',ngay:''}}
+function gplxTxt(s){const g=gplxOf(s);return g.so?`${g.so}${g.hang?' · hạng '+g.hang:''}${g.ngay?' · cấp '+fmt(g.ngay):''}`:''}
+function bc1Cells(s){const g=gplxOf(s);return `<td>${esc(s.gender||'')}</td><td class="small nowrap">${esc(s.soHS||'—')}<div class="muted">${esc(s.maDK||'')}</div></td><td class="small nowrap">${g.so?`${esc(g.so)}<div class="muted">Hạng ${esc(g.hang||'?')}${g.ngay?' · cấp '+fmt(g.ngay):''}</div>`:'<span class="muted">—</span>'}</td><td class="small" style="min-width:170px">${esc(s.address||'')}</td>`}
+const BC1D=new WeakMap();
+function bc1Docs(f){let d=BC1D.get(f);if(!d){d=f.parts.map((part,n)=>[`bc1files/${f.id}-${n}`,{f:f.id,n,cnt:f.parts.length,courseId:f.courseId,name:f.name,kind:f.kind,at:f.at,nHV:f.nHV,size:f.size,note:f.note||'',part}]);BC1D.set(f,d)}return d}
+function mkBC1Copy(courseId,name,kind,text,nHV,note){const parts=[];for(let i=0;i<text.length;i+=200000)parts.push(text.slice(i,i+200000));if(!parts.length)parts.push('');return{id:uid(),courseId,name,kind,at:Date.now(),nHV,size:text.length,note:note||'',parts}}
+const stripPhotos=t=>t.replace(/<ANH_CHAN_DUNG>[^<]+<\/ANH_CHAN_DUNG>/g,'<ANH_CHAN_DUNG />');
+function bc1Photos(){const m=new Map();(S.bc1files||[]).filter(f=>f.kind==='nhap'&&!f.partial).sort((a,b)=>a.at-b.at).forEach(f=>{const t=f.parts.join(''),re=/<NGUOI_LX>([\s\S]*?)<\/NGUOI_LX>/g;let r;
+  while((r=re.exec(t))){const b=r[1],a=(b.match(/<ANH_CHAN_DUNG>([^<]+)<\/ANH_CHAN_DUNG>/)||[])[1];if(!a)continue;const cc=(b.match(/<SO_CMT>([^<]+)</)||[])[1],dk=(b.match(/<MA_DK>([^<]+)</)||[])[1];if(cc)m.set('c'+cc.trim(),a);if(dk)m.set('d'+dk.trim(),a)}});return m}
+const photoOf=(ph,cccd,dk)=>(cccd&&ph.get('c'+String(cccd).trim()))||(dk&&ph.get('d'+String(dk).trim()))||'';
+function genBC1Xml(c,ph){const ss=studentsOf(c.id),X=c.bc1x||{},kh=Object.assign({},X.kh||{}),hd=X.hd||{},now=new Date();
+  const tg=(k,v,ind,emp)=>(v===''||v==null)?`${ind}<${k}${emp?'></'+k+'>':' />'}`:`${ind}<${k}>${xe(v)}</${k}>`;
+  Object.assign(kh,{MA_KHOA_HOC:c.code||kh.MA_KHOA_HOC||'',TEN_KHOA_HOC:kh.TEN_KHOA_HOC||c.name,MA_HANG_DAO_TAO:c.hang,HANG_GPLX:c.hang,SO_BCI:c.bc1No||kh.SO_BCI||'',NGAY_BCI:c.bc1Sent||kh.NGAY_BCI||'',SO_HOC_SINH:ss.length,NGAY_KHAI_GIANG:c.khaiGiang||'',NGAY_BE_GIANG:c.beGiang||'',
+    THOI_GIAN_DT:c.khaiGiang&&c.beGiang?Math.round((new Date(c.beGiang)-new Date(c.khaiGiang))/864e5)+1:(kh.THOI_GIAN_DT||'')});
+  if(!kh.MA_BCI)kh.MA_BCI=kh.SO_BCI;if(!kh.MA_CSDT&&hd.MA_DV_GUI)kh.MA_CSDT=hd.MA_DV_GUI;
+  const L=['<?xml version="1.0" encoding="utf-8"?>','<BAO_CAO1>','  <HEADER>',tg('MA_GIAO_DICH',(window.crypto&&crypto.randomUUID)?crypto.randomUUID():uid(),'    '),tg('MA_DV_GUI',hd.MA_DV_GUI||kh.MA_CSDT||'','    '),tg('TEN_DV_GUI',hd.TEN_DV_GUI||kh.TEN_CSDT||'Trung Tâm Gdnn Lái Xe Thái Bình','    '),
+    tg('NGAY_GUI',`${toISO(now)} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,'    '),tg('NGUOI_GUI',hd.NGUOI_GUI||'ADMIN','    '),tg('TONG_SO_BAN_GHI',ss.length,'    '),'  </HEADER>','  <DATA>','    <KHOA_HOC>',
+    ...[...BC1_KH,...Object.keys(kh).filter(k=>!BC1_KH.includes(k))].map(k=>tg(k,kh[k],'      ',1)),'    </KHOA_HOC>','    <NGUOI_LXS>'];
+  ss.forEach((s,i)=>{const x=s.x||{},t=Object.assign({},x.tt||{}),h=Object.assign({},x.hs||{}),g=gplxOf(s),hs=s.hs||[],nm=String(s.name||'').trim().replace(/\s+/g,' '),sp=nm.lastIndexOf(' ');
+    Object.assign(t,{MA_DK:s.maDK||t.MA_DK||'',HO_TEN_DEM:sp>0?nm.slice(0,sp):'',TEN:sp>0?nm.slice(sp+1):nm,HO_VA_TEN:nm,NGAY_SINH:ymd8(s.dob),SO_CMT:s.cccd||'',NOI_CT:s.address||'',GIOI_TINH:s.gender==='Nam'?'M':s.gender==='Nữ'?'F':(t.GIOI_TINH||''),HO_VA_TEN_IN:nm});
+    if(!t.MA_QUOC_TICH)t.MA_QUOC_TICH='VNM';if(!t.NOI_TT)t.NOI_TT=s.noiTT||s.address||'';
+    Object.assign(h,{SO_HO_SO:s.soHS||h.SO_HO_SO||'',SO_GPLX_DA_CO:g.so,HANG_GPLX_DA_CO:g.hang,NGAY_CAP_GPLX_DACO:g.ngay?ymd8(g.ngay):(g.so&&!('gplxNgay' in s)?(h.NGAY_CAP_GPLX_DACO||''):''),GIAY_CNSK:hs[2]?'1':'0',HANG_GPLX:c.hang,HANG_DAOTAO:c.hang,ANH_CHAN_DUNG:ph?photoOf(ph,s.cccd,s.maDK):''});
+    if(!h.MA_NOI_HOC_LAIXE&&kh.MA_CSDT)h.MA_NOI_HOC_LAIXE=kh.MA_CSDT;if(!h.NAM_HOC_LAIXE&&c.khaiGiang)h.NAM_HOC_LAIXE=c.khaiGiang.slice(0,4);
+    const gts=[[1,hs[3]],[2,hs[1]],[3,hs[2]]].filter(a=>a[1]).map(a=>[String(a[0]),((x.gt||[]).find(z=>z[0]===String(a[0]))||[])[1]||BC1_GT[a[0]]]).concat((x.gt||[]).filter(z=>!['1','2','3'].includes(z[0])));
+    L.push('      <NGUOI_LX>',tg('SO_TT',i+1,'        '),...[...BC1_TT,...Object.keys(t).filter(k=>!BC1_TT.includes(k))].map(k=>tg(k,t[k],'        ')),'        <HO_SO>',...[...BC1_HS,...Object.keys(h).filter(k=>!BC1_HS.includes(k))].map(k=>tg(k,h[k],'          ')),'        </HO_SO>',
+      '        <GIAY_TOS>',...gts.flatMap(([m,n])=>['          <GIAY_TO>',tg('MA_GIAY_TO',m,'            '),tg('TEN_GIAY_TO',n,'            '),'          </GIAY_TO>']),'        </GIAY_TOS>','      </NGUOI_LX>')});
+  L.push('    </NGUOI_LXS>','  </DATA>','</BAO_CAO1>');return '﻿'+L.join('\r\n')}
+function exportBC1(cid){const c=course(cid),ss=studentsOf(cid),ph=bc1Photos(),nP=ss.filter(s=>photoOf(ph,s.cccd,s.maDK)).length;
+  openModal({title:'Xuất Báo cáo 1 – '+esc(c.name),cancel:'Đóng',body:`<p style="margin-top:0">Xuất danh sách <b>${ss.length}</b> học viên theo dữ liệu hiện tại trong phần mềm. Mỗi lần xuất, phần mềm tự giữ <b>1 bản sao</b> trong mục <b>Bản sao Báo cáo 1</b> của khoá, dữ liệu trong phần mềm không bị thay đổi.</p>
+   <div class="row" style="gap:.6rem;flex-wrap:wrap"><button class="btn btn-primary" onclick="doExportBC1('${cid}','xml')">${ic('download')} Xuất XML (định dạng BC1)</button><button class="btn" onclick="doExportBC1('${cid}','xlsx')">${ic('download')} Xuất Excel</button></div>
+   <p class="small muted" style="margin-bottom:0">File XML theo cấu trúc BAO_CAO1 (HEADER, KHOA_HOC, NGUOI_LXS) với đủ các trường hồ sơ, GPLX đã có, giấy tờ. Ảnh chân dung lấy từ file BC1 gốc đã nhập: <b>${nP}/${ss.length}</b> học viên có ảnh. File xuất không có chữ ký số, cần ký lại bằng phần mềm gửi Sở nếu nộp chính thức.</p>`})}
+function doExportBC1(cid,kind){if(kind!=='xml'&&typeof XLSX==='undefined'){toast('Chưa tải được thư viện Excel (cần Internet).','bad');return}const c=course(cid),ss=studentsOf(cid),ph=bc1Photos(),xml=genBC1Xml(c,ph),base=`BC1_${String(c.code||c.name).replace(/[\\/:*?"<>|\s]+/g,'_')}_${TODAY}`;
+  if(kind==='xml')offerFile(base+'.xml',new Blob([xml],{type:'application/xml'}));else exportBC1Xlsx(c,ss,base+'.xlsx');
+  S.bc1files=S.bc1files||[];S.bc1files.push(mkBC1Copy(cid,base+'.xml',kind==='xml'?'xuat':'xuatx',stripPhotos(xml),ss.length,kind==='xml'?'':'Đã xuất Excel '+base+'.xlsx'));
+  closeModal();save();renderPage();toast('Đã giữ 1 bản sao trong mục Bản sao Báo cáo 1','ok')}
+function exportBC1Xlsx(c,ss,fn){writeXlsx([['BC1',[['TRUNG TÂM GDNN LÁI XE THÁI BÌNH'],['BÁO CÁO 1 – DANH SÁCH HỌC VIÊN KHOÁ ĐÀO TẠO'],['Khoá học: '+c.name+(c.code?' ('+c.code+')':''),'','','Hạng: '+HANG_NAME[c.hang]],['Ngày khai giảng: '+fmt(c.khaiGiang),'','','Ngày bế giảng: '+fmt(c.beGiang)],['Số BC1: '+(c.bc1No||''),'','','Ngày BC1: '+fmt(c.bc1Sent)],[],
+  ['STT','Họ và tên','Ngày sinh','Giới tính','Số CCCD','Nơi cư trú','Nơi thường trú','Số hồ sơ','Mã đăng ký','Số GPLX đã có','Hạng GPLX đã có','Ngày cấp GPLX đã có','Hạng đào tạo','Số điện thoại','Hồ sơ còn thiếu'],
+  ...ss.map((s,i)=>{const g=gplxOf(s);return[i+1,s.name,fmt(s.dob),s.gender||'',s.cccd,s.address,s.noiTT||'',s.soHS||'',s.maDK||'',g.so,g.hang,fmt(g.ngay),c.hang,s.phone,hsMissing(s).join(', ')]})],[6,26,12,9,15,28,28,9,24,15,9,12,9,13,30]]],fn)}
+function bc1CopiesCard(c){const L=(S.bc1files||[]).filter(f=>f.courseId===c.id).sort((a,b)=>b.at-a.at),K={nhap:['Nhập file gốc','b-acc'],xuat:['Xuất XML','b-ok'],xuatx:['Xuất Excel','b-ok']};
+  return `<div class="card" style="margin-top:1rem"><div class="card-h"><h3>Bản sao Báo cáo 1</h3><span class="badge">${L.length}</span><span class="spacer"></span><span class="small muted">Mỗi lần nhập hoặc xuất BC1, phần mềm giữ lại 1 bản sao để tải lại khi cần</span></div>
+  ${L.length?`<div class="table-wrap"><table><thead><tr><th>Thời gian</th><th>Loại</th><th>Tên file</th><th>Số HV</th><th>Dung lượng</th><th></th></tr></thead><tbody>${L.map(f=>{const d=new Date(f.at),k=K[f.kind]||K.nhap;return `<tr><td class="nowrap">${fmt(toISO(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}</td><td><span class="badge ${k[1]}">${k[0]}</span></td><td class="small">${esc(f.name)}${f.note?`<div class="muted">${esc(f.note)}</div>`:''}</td><td>${f.nHV}</td><td class="nowrap small">${Math.max(1,Math.round(f.size/1024))} KB</td>
+   <td class="nowrap"><button class="btn btn-sm" ${f.partial?'disabled title="Đang tải dữ liệu…"':''} onclick="dlBC1Copy('${f.id}')">${ic('download')} Tải XML</button> <button class="btn btn-sm btn-icon btn-ghost btn-danger" title="Xoá bản sao" onclick="delBC1Copy('${f.id}')">${ic('trash')}</button></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty small">Chưa có bản sao. Bản sao được tạo khi nhập file BC1 XML hoặc khi bấm Xuất BC1.</div>`}</div>`}
+function dlBC1Copy(id){const f=(S.bc1files||[]).find(x=>x.id===id);if(!f||f.partial)return;let t=f.parts.join('');
+  if(f.kind!=='nhap'){const ph=bc1Photos();t=t.replace(/<NGUOI_LX>([\s\S]*?)<\/NGUOI_LX>/g,(all,b)=>{const a=photoOf(ph,(b.match(/<SO_CMT>([^<]+)</)||[])[1],(b.match(/<MA_DK>([^<]+)</)||[])[1]);return a?all.replace('<ANH_CHAN_DUNG />','<ANH_CHAN_DUNG>'+a+'</ANH_CHAN_DUNG>'):all})}
+  offerFile(f.name,new Blob([t],{type:'application/xml'}))}
+function delBC1Copy(id){const f=S.bc1files.find(x=>x.id===id);if(!f)return;confirmBox(`Xoá bản sao <b>${esc(f.name)}</b>?${f.kind==='nhap'?'<br><span class="small muted">Ảnh chân dung khi xuất XML được lấy từ các bản gốc đã nhập.</span>':''}`,()=>{S.bc1files=S.bc1files.filter(x=>x!==f);save();renderPage();toast('Đã xoá bản sao','ok')})}
+function showBC1Data(id){const s=student(id),x=s.x||{};const dv=(k,v)=>/^\d{8}$/.test(v)&&/^NGAY/.test(k)?fmt(v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6)):/^\d{4}-\d{2}-\d{2}$/.test(v)?fmt(v):v;
+  const sec=(t,o)=>`<tr><th colspan="2">${t}</th></tr>`+Object.entries(o||{}).filter(([,v])=>v!=='').map(([k,v])=>`<tr><td class="muted small" style="width:40%">${esc(BC1_LBL[k]||k)}</td><td>${esc(dv(k,v))}</td></tr>`).join('');
+  openModal({title:'Dữ liệu Báo cáo 1 – '+esc(s.name),wide:true,cancel:'Đóng',body:`<div class="table-wrap" style="max-height:62vh"><table>${sec('Thông tin người học',x.tt)}${sec('Hồ sơ',x.hs)}<tr><th colspan="2">Giấy tờ đã nộp</th></tr>${(x.gt||[]).map(g=>`<tr><td class="muted small">Mã ${esc(g[0])}</td><td>${esc(g[1])}</td></tr>`).join('')}</table></div><p class="small muted" style="margin-bottom:0">Dữ liệu gốc từ file BC1 XML (các trường trống được ẩn). Thông tin sửa trong phần mềm (họ tên, CCCD, giới tính, GPLX…) sẽ được dùng khi xuất BC1.</p>`})}
+
+function exportBC1Old(cid){const c=course(cid);const ss=studentsOf(cid);
   writeXlsx([['BC1',[['TRUNG TÂM GDNN LÁI XE THÁI BÌNH'],['BÁO CÁO 1 – DANH SÁCH HỌC VIÊN KHOÁ ĐÀO TẠO'],['Khoá học: '+c.name,'','','Hạng: '+HANG_NAME[c.hang]],['Ngày khai giảng: '+fmt(c.khaiGiang),'','','Ngày bế giảng: '+fmt(c.beGiang)],[],
   ['STT','Họ và tên','Ngày sinh','Số CCCD','Địa chỉ','Số điện thoại'],...ss.map((s,i)=>[i+1,s.name,fmt(s.dob),s.cccd,s.address,s.phone])],[6,26,14,16,26,14]]],`BC1_${c.name}.xlsx`)}
 
 /* ===================== STUDENTS / CANDIDATES ===================== */
-function studentTable(ss,showCourse=true,selectable=false){
+function studentTable(ss,showCourse=true,selectable=false,bc1=false){
   if(!ss.length)return `<div class="empty"><div class="big">${ic('users')}</div>Chưa có học viên.</div>`;
-  return `<div class="table-wrap" style="max-height:70vh"><table><thead><tr>${selectable?`<th><input type="checkbox" onchange="selAll(this.checked)" ${ss.every(s=>UI.sel.has(s.id))?'checked':''}></th>`:''}<th>#</th><th>Họ và tên</th><th>Ngày sinh</th><th>CCCD</th>${showCourse?'<th>Khoá</th>':''}<th>Hạng</th><th>LT online</th><th>Cabin</th><th>DAT (giờ / km)</th><th>Bước</th><th>KQ sát hạch</th><th></th></tr></thead><tbody>
+  return `<div class="table-wrap" style="max-height:70vh"><table><thead><tr>${selectable?`<th><input type="checkbox" onchange="selAll(this.checked)" ${ss.every(s=>UI.sel.has(s.id))?'checked':''}></th>`:''}<th>#</th><th>Họ và tên</th><th>Ngày sinh</th><th>CCCD</th>${bc1?'<th>Giới tính</th><th>Số HS · Mã ĐK</th><th>GPLX đã có</th><th>Nơi cư trú</th>':''}${showCourse?'<th>Khoá</th>':''}<th>Hạng</th><th>LT online</th><th>Cabin</th><th>DAT (giờ / km)</th><th>Bước</th><th>KQ sát hạch</th><th></th></tr></thead><tbody>
   ${ss.map((s,i)=>{const c=course(s.courseId)||{},r=REQ(s.hang),d=dat(s),okH=d.h>=r.h,okK=d.km>=r.km;
    return `<tr style="animation-delay:${Math.min(i,20)*15}ms">${selectable?`<td><input type="checkbox" ${UI.sel.has(s.id)?'checked':''} onchange="UI.sel[this.checked?'add':'delete']('${s.id}');renderPage()"></td>`:''}<td class="muted">${i+1}</td>
-   <td class="nowrap"><b>${esc(s.name)}</b><div class="small muted">${esc(s.phone||'')}</div></td><td class="nowrap">${fmt(s.dob)}</td><td class="small">${esc(s.cccd)}</td>
+   <td class="nowrap"><b>${esc(s.name)}</b><div class="small muted">${esc(s.phone||'')}</div></td><td class="nowrap">${fmt(s.dob)}</td><td class="small">${esc(s.cccd)}</td>${bc1?bc1Cells(s):''}
    ${showCourse?`<td><a class="link" href="#course-${c.id}">${esc(c.name)}</a></td>`:''}<td>${hangChip(s.hang)}</td>
    <td style="min-width:90px"><div class="progress"><i style="width:${s.lt}%;background:${s.lt>=100?'var(--ok)':'var(--accent)'}"></i></div><span class="small muted">${s.lt}%</span></td>
    <td class="nowrap ${s.cabin>=r.cabin?'':'muted'}">${s.cabin}/${r.cabin} h</td>
    <td class="nowrap"><span style="color:${okH?'var(--ok)':'inherit'}">${d.h}/${r.h}h</span> · <span style="color:${okK?'var(--ok)':'inherit'}">${d.km}/${r.km}km</span><div class="progress" style="height:5px;margin-top:.25rem"><i style="width:${Math.min(100,d.km/r.km*100)}%;background:${okK?'var(--ok)':'var(--warn)'}"></i></div></td>
    <td>${stepBadge(s.step)}</td>
    <td>${s.examResult?(s.examResult.pass?'<span class="badge b-ok">Đạt</span>':'<span class="badge b-bad">Không đạt</span>'):'<span class="muted small">—</span>'}</td>
-   <td class="nowrap"><button class="btn btn-sm btn-icon btn-ghost" onclick="editStudent('${s.id}')">${ic('edit')}</button><button class="btn btn-sm btn-icon btn-ghost btn-danger" onclick="delStudent('${s.id}')">${ic('trash')}</button></td></tr>`}).join('')}</tbody></table></div>`;
+   <td class="nowrap">${s.x?`<button class="btn btn-sm btn-icon btn-ghost" title="Xem đủ dữ liệu Báo cáo 1" onclick="showBC1Data('${s.id}')">${ic('file')}</button>`:''}<button class="btn btn-sm btn-icon btn-ghost" onclick="editStudent('${s.id}')">${ic('edit')}</button><button class="btn btn-sm btn-icon btn-ghost btn-danger" onclick="delStudent('${s.id}')">${ic('trash')}</button></td></tr>`}).join('')}</tbody></table></div>`;
 }
 function editStudent(id,cid){
   const s=id?student(id):{name:'',dob:'',cccd:'',phone:'',address:'',courseId:cid||S.courses[0]?.id,step:(course(cid)||{}).step||1,lt:0,cabin:0,datH0:0,datKm0:0,note:''};
   openModal({title:id?'Sửa học viên':'Thêm học viên',wide:false,body:`<div class="form-grid">
    ${field('Họ và tên',inp('h_name',s.name),true)}${field('Ngày sinh',inp('h_dob',s.dob,'date'))}${field('Số CCCD',inp('h_cccd',s.cccd))}
-   ${field('Số điện thoại',inp('h_phone',s.phone))}${field('Địa chỉ',inp('h_addr',s.address))}
+   ${field('Số điện thoại',inp('h_phone',s.phone))}${field('Địa chỉ (nơi cư trú)',inp('h_addr',s.address))}
+   ${field('Giới tính',sel('h_gt',[['',''],['Nam','Nam'],['Nữ','Nữ']],s.gender||''))}${field('Số hồ sơ',inp('h_shs',s.soHS||''))}${field('Mã đăng ký',inp('h_mdk',s.maDK||''))}${field('Số GPLX đã có',inp('h_gso',gplxOf(s).so))}${field('Hạng GPLX đã có',inp('h_ghang',gplxOf(s).hang))}${field('Ngày cấp GPLX đã có',inp('h_gngay',gplxOf(s).ngay,'date'))}
    ${field('Khoá học',sel('h_course',S.courses.map(c=>[c.id,c.name+' ('+c.hang+')']),s.courseId))}${field('Bước quy trình',sel('h_step',STEPS.map(x=>[x.n,x.n+'. '+x.name]),s.step))}
    ${field('Tiến độ LT online (%)',inp('h_lt',s.lt,'number','min="0" max="100"'))}${field('Số giờ cabin',inp('h_cabin',s.cabin,'number','min="0" step="0.5"'))}
    ${field('DAT giờ (ngoài TKB)',inp('h_dh',s.datH0,'number','min="0" step="0.1"'))}${field('DAT km (ngoài TKB)',inp('h_dk',s.datKm0,'number','min="0"'))}
    ${field('Ghi chú',inp('h_note',s.note),true)}</div><p class="small muted">Giờ/km DAT hiển thị = số nhập ở đây + tổng các buổi trong Thời khoá biểu.</p>`,
    onOk:()=>{const name=$v('h_name');if(!name){toast('Nhập họ tên','warn');return false}const c=course($v('h_course'));
-     const d={name,dob:$v('h_dob'),cccd:$v('h_cccd'),phone:$v('h_phone'),address:$v('h_addr'),courseId:c.id,hang:c.hang,step:+$v('h_step'),lt:Math.min(100,+$v('h_lt')||0),cabin:+$v('h_cabin')||0,datH0:+$v('h_dh')||0,datKm0:+$v('h_dk')||0,note:$v('h_note')};
-     if(id)Object.assign(s,d);else S.students.push({id:uid(),...d});save();renderPage();toast('Đã lưu học viên','ok')}});
+     const d={name,dob:$v('h_dob'),cccd:$v('h_cccd'),phone:$v('h_phone'),address:$v('h_addr'),courseId:c.id,hang:c.hang,step:+$v('h_step'),lt:Math.min(100,+$v('h_lt')||0),cabin:+$v('h_cabin')||0,datH0:+$v('h_dh')||0,datKm0:+$v('h_dk')||0,note:$v('h_note'),gender:$v('h_gt'),soHS:$v('h_shs'),maDK:$v('h_mdk'),gplxSo:$v('h_gso'),gplxHang:$v('h_ghang'),gplxNgay:$v('h_gngay')};
+     if(id){Object.assign(s,d);delete s.gplxCu}else S.students.push({id:uid(),...d});save();renderPage();toast('Đã lưu học viên','ok')}});
 }
 function delStudent(id){const s=student(id);confirmBox(`Xoá học viên <b>${esc(s.name)}</b>?`,()=>{S.students=S.students.filter(x=>x.id!==id);S.sessions=S.sessions.filter(x=>x.studentId!==id);save();renderPage();toast('Đã xoá','ok')})}
 /* ---------- Báo cáo thí sinh ---------- */
@@ -1067,7 +1168,7 @@ function crCard(list){
    <div class="ph-head"><div style="flex:1;min-width:240px"><div class="small muted">Trung tâm GDNN Lái xe Thái Bình · Phòng Đào tạo</div><h2 style="margin:.3rem 0 .15rem;font-size:1.2rem;letter-spacing:.02em">PHIẾU THEO DÕI THÍ SINH</h2><div class="small muted">Lập ngày ${fmt(TODAY)}</div></div>
     <div style="text-align:right"><div style="font-size:1.35rem;font-weight:750">${esc(s.name)}</div><div class="row" style="justify-content:flex-end;margin-top:.35rem">${hangChip(s.hang)}${stepBadge(s.step)}</div></div></div>
    <div class="ph-sec">I. Thông tin</div>
-   <div class="kv">${kv('Ngày sinh',fmt(s.dob))}${kv('Số CCCD',esc(s.cccd||'—'))}${kv('Điện thoại',esc(s.phone||'—'))}${kv('Địa chỉ',esc(s.address||'—'))}
+   <div class="kv">${kv('Ngày sinh',fmt(s.dob))}${s.gender?kv('Giới tính',esc(s.gender)):''}${kv('Số CCCD',esc(s.cccd||'—'))}${s.soHS||s.maDK?kv('Số hồ sơ / Mã ĐK',esc((s.soHS||'—')+' · '+(s.maDK||'—'))):''}${gplxOf(s).so?kv('GPLX đã có',esc(gplxTxt(s))):''}${s.x?kv('Dữ liệu BC1',`<button class="btn btn-sm" onclick="showBC1Data('${s.id}')">${ic('file')} Xem đủ các trường</button>`):''}${kv('Điện thoại',esc(s.phone||'—'))}${kv('Địa chỉ',esc(s.address||'—'))}
     ${kv('Khoá',c.id?`<a class="link" href="#course-${c.id}">${esc(c.name)}</a> · KG ${fmt(c.khaiGiang)} – BG ${fmt(tl.bg)}`:'—')}${kv('Báo cáo 1',c.id?bc1Badge(c):'—')}
     ${kv('Kết quả hiện tại',`<span class="badge ${rc}">${rl}</span>`)}${kv('Ghi chú',esc(s.note||'—'))}</div>
    <div class="ph-sec">II. Hồ sơ <span class="small muted" style="font-weight:500">· bấm vào từng mục để đánh dấu đã nộp</span></div>
@@ -1723,7 +1824,7 @@ function pgSettings(){const s=S.settings;
   </div></div>`;
 }
 function backup(){offerFile(`SaoLuu_DaoTao_${TODAY}.json`,JSON.stringify(S,null,1))}
-function restore(){const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=()=>{const r=new FileReader();r.onload=e=>{try{const d=JSON.parse(e.target.result);if(d.v!==1||!d.courses)throw 0;const pr=S.settings;['courses','students','teachers','vehicles','sessions','exams'].forEach(k=>S[k]=d[k]||[]);if(d.dat)S.dat={cfg:Object.assign(DAT_DEF(),d.dat.cfg||{}),files:d.dat.files||[],sess:d.dat.sess||[]};S.settings=Object.assign({},pr,{req:Object.assign({},DEFAULT_REQ,(d.settings||{}).req||{})});save();applySettings();renderPage();toast('Khôi phục thành công','ok')}catch(_){toast('File sao lưu không hợp lệ','bad')}};r.readAsText(i.files[0])};i.click()}
+function restore(){const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=()=>{const r=new FileReader();r.onload=e=>{try{const d=JSON.parse(e.target.result);if(d.v!==1||!d.courses)throw 0;const pr=S.settings;['courses','students','teachers','vehicles','sessions','exams'].forEach(k=>S[k]=d[k]||[]);if(d.bc1files)S.bc1files=d.bc1files;if(d.dat)S.dat={cfg:Object.assign(DAT_DEF(),d.dat.cfg||{}),files:d.dat.files||[],sess:d.dat.sess||[]};S.settings=Object.assign({},pr,{req:Object.assign({},DEFAULT_REQ,(d.settings||{}).req||{})});save();applySettings();renderPage();toast('Khôi phục thành công','ok')}catch(_){toast('File sao lưu không hợp lệ','bad')}};r.readAsText(i.files[0])};i.click()}
 
 /* ===================== WIP ===================== */
 function pgWip(name,icon){return `<div class="card wip-hero"><div class="big">${ic('tool')}</div><h2 style="margin:.2rem 0">${name}</h2><p class="muted">Phân hệ đang được phát triển. Trước mắt hệ thống tập trung vào <b>Phòng Đào tạo</b>.</p><a class="btn btn-primary mt" href="#process">${ic('grad')} Tới Phòng Đào tạo</a></div>`}
@@ -1733,3 +1834,5 @@ const _render=renderPage;renderPage=function(a){_render(a);animateBars()};
 applySettings();renderSidebar();document.getElementById('content').innerHTML='<div class="empty">Đang tải dữ liệu…</div>';initDb();
 </script>
 
+
+</body></html>
